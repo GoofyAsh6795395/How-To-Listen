@@ -1,0 +1,19 @@
+cmake_minimum_required(VERSION 3.20)
+
+project(HowToListen LANGUAGES C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+
+add_executable(HowToListen
+    Src/main.c
+    Src/Audio/audio_osx.c
+)
+
+find_library(COREFOUNDATION CoreFoundation REQUIRED)
+find_library(AUDIOTOOLBOX AudioToolbox REQUIRED)
+
+target_link_libraries(HowToListen PRIVATE
+    ${COREFOUNDATION}
+    ${AUDIOTOOLBOX}
+)
