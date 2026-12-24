@@ -1,3 +1,8 @@
 .DS_Store
+
+*.aif
+
 *.o
+*.exe
+*.a
 /build/
