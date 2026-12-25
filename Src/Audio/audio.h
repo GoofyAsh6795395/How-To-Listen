@@ -18,7 +18,8 @@ typedef struct{
 } AudioData;
 
 int AudioLoad(const char* path, AudioData* audio);
-
 void AudioFree(AudioData* data);
+
+int AudioPlay(const AudioData* audio);
 
 #endif
