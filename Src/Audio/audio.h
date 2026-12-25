@@ -17,6 +17,8 @@ typedef struct{
     double sampleRate;
 } AudioData;
 
+typedef struct Player Player;       // Forward Declaration
+
 int AudioLoad(const char* path, AudioData* audio);
 void AudioFree(AudioData* data);
 
