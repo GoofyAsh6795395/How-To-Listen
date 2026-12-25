@@ -16,7 +16,7 @@
 struct Player{
     const AudioData* audio;     // Audio pointer
     AudioQueueRef queue;        // Reference to Core Audio playing queue
-    size_t nextFrame;           // Size of next frame
+    size_t nextFrame;           // Index of next frame
     bool stopping;
     OSStatus error;
 };
