@@ -14,7 +14,7 @@
 
 typedef struct{
     const AudioData* audio;     // Audio pointer
-    AudioQuqueRef queue;        // Reference to Core Audio playing queue
+    AudioQueueRef queue;        // Reference to Core Audio playing queue
     size_t nextFrame;           // Size of next frame
     bool stopping;
     OSStatus error;
