@@ -1,3 +1,6 @@
+// Description: Audio I/O
+// Created: 22 Dec, 2026
+
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
