@@ -54,7 +54,20 @@ static void Playback_callback(void* userData, AudioQueueRef queue, AudioQueueBuf
     (*state).error = FillBuffer(state, queue, buffer);
 }
 
-int AudioPlay(const AudioData* audio){
+int PlayerClose(Player* state){
+    (*state).stopping = true;       // Stop callback first, then free.
+    
+    OSStatus status = AudioQueueDispose((*state).queue, true);
+    free(state);
+    
+    if(status != noErr){
+        return 1;
+    }
+    return 0;
+}
+
+
+Player* PlayerStart(const AudioData* audio){
     AudioStreamBasicDescription format = {0};       // ASBD
     
     format.mSampleRate = audio->sampleRate;
@@ -67,11 +80,10 @@ int AudioPlay(const AudioData* audio){
     format.mBytesPerFrame = sizeof(float) * (*audio).channels;
     format.mBytesPerPacket = format.mBytesPerFrame;
     
-    // Initialise state
+    // Initialise
     Player* state = calloc(1, sizeof(Player));
     if(state == NULL){
-        free(state);
-        return 1;
+        return NULL;
     }
     
     (*state).audio = audio;
@@ -79,7 +91,7 @@ int AudioPlay(const AudioData* audio){
     OSStatus status = AudioQueueNewOutput(&format, Playback_callback, state, CFRunLoopGetCurrent(), kCFRunLoopDefaultMode, 0, &((*state).queue));
     
     if(status != noErr){
-        return 1;
+        return NULL;
     }
     
     // Allocate and prefill buffers
@@ -104,35 +116,36 @@ int AudioPlay(const AudioData* audio){
         status = AudioQueueStart((*state).queue, NULL);
     }
     
-    // Wait until playback is finished
-    while(status == noErr){
-        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);     // Event loop
-        status = (*state).error;
-        
-        if(status != noErr){
-            break;
-        }
-        
-        // Wait until all queues are cleaned
-        if((*state).stopping == true){
-            UInt32 running = 0;
-            UInt32 size = sizeof(running);
-            
-            status = AudioQueueGetProperty((*state).queue, kAudioQueueProperty_IsRunning, &running, &size);
-            
-            if(status != noErr || running == 0){
-                break;
-            }
-        }
+    if(status != noErr){
+        PlayerClose(state);
+        return NULL;
     }
     
-    // Free().
-    OSStatus dispose = AudioQueueDispose((*state).queue, true);
-    free(state);
-    
-    if(status != noErr || dispose != noErr){
-        return 1;
-    }
-    return 0;
+    return state;
 }
 
+PlayerState PlayerGetState(Player* state){
+    if(state == NULL || (*state).error != noErr){
+        return PLAYER_ERROR;
+    }
+    
+    if((*state).stopping == false){
+        return PLAYER_PLAYING;
+    }
+    
+    UInt32 running = 0;
+    UInt32 size = sizeof(running);
+    
+    OSStatus status = AudioQueueGetProperty((*state).queue, kAudioQueueProperty_IsRunning, &running, &size);
+    
+    if(status != noErr){
+        (*state).error = status;
+        return PLAYER_ERROR;
+    }
+    
+    if(running != 0){
+        return PLAYER_DRAINING;
+    }
+    
+    return PLAYER_FINISHED;
+}

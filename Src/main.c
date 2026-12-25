@@ -2,19 +2,49 @@
 // Created: 23 Dec, 2026
 
 #include <stdio.h>
+#include <stdbool.h>
 #include "Audio/audio.h"
+#include <CoreFoundation/CoreFoundation.h>
+
 
 int main(int argc, const char* argv[]){
     AudioData audio = {0};
-    int result = 0;
+    int result;
     
     result = AudioLoad(argv[1], &audio);
-    if(result == 0){
-        result = AudioPlay(&audio);
-    }else{
+    if(result != 0){
         return 1;
     }
     
-    AudioFree(&audio);
-    return result;
+    Player* player = PlayerStart(&audio);
+    
+    if(player == NULL){
+        AudioFree(&audio);
+        return 1;
+    }
+    
+    printf("Player started.\n");
+    
+    PlayerState state;
+    
+    while(1){
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        
+        state = PlayerGetState(player);
+        if(state == PLAYER_FINISHED || state == PLAYER_ERROR){
+            break;
+        }
+        
+    }
+    
+    printf("Player finished.\n");
+    
+    result = PlayerClose(player);     // Close the player
+    AudioFree(&audio);              // Destroy the audio data.
+    
+    if(result != 0 || state == PLAYER_ERROR){
+        return 1;
+    }else{
+        return 0;
+    }
 }

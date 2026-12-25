@@ -19,9 +19,18 @@ typedef struct{
 
 typedef struct Player Player;       // Forward Declaration
 
+typedef enum{
+    PLAYER_PLAYING,
+    PLAYER_DRAINING,
+    PLAYER_FINISHED,
+    PLAYER_ERROR
+} PlayerState;
+
 int AudioLoad(const char* path, AudioData* audio);
 void AudioFree(AudioData* data);
 
-int AudioPlay(const AudioData* audio);
+Player* PlayerStart(const AudioData* audio);
+PlayerState PlayerGetState(Player* state);
+int PlayerClose(Player* state);
 
 #endif

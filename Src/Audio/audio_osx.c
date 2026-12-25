@@ -35,13 +35,6 @@ int AudioLoad(const char* path, AudioData *audio){
     ExtAudioFileGetProperty(file, kExtAudioFileProperty_FileLengthFrames, &size, &frames);
     double duration = frames/format.mSampleRate;
     
-    printf("Sample rate: %.0f Hz\n", format.mSampleRate);
-    printf("Channels: %u\n", format.mChannelsPerFrame);
-    printf("Bits per channel: %u\n", format.mBitsPerChannel);
-    printf("Bytes per frame: %u\n", format.mBytesPerFrame);
-    printf("Frames per packet: %u\n", format.mFramesPerPacket);
-    printf("Duration %f\n", duration);
-    
     // Convert to desired format.
     AudioStreamBasicDescription client = {0};
     client.mSampleRate = format.mSampleRate;
