@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <AudioToolbox/AudioToolbox.h>
 #include "audio.h"
@@ -12,15 +13,15 @@
 #define BUFFER_FRAMES 4096      // Buffer size
 #define BUFFER_COUNT 3          // Reusable buffers
 
-typedef struct{
+struct Player{
     const AudioData* audio;     // Audio pointer
     AudioQueueRef queue;        // Reference to Core Audio playing queue
     size_t nextFrame;           // Size of next frame
     bool stopping;
     OSStatus error;
-} PlayerState;
+};
 
-static OSStatus FillBuffer(PlayerState* state, AudioQueueRef queue, AudioQueueBufferRef buffer){
+static OSStatus FillBuffer(Player* state, AudioQueueRef queue, AudioQueueBufferRef buffer){
     // Copy the audio from memory to buffer
     const AudioData* audio = (*state).audio;
     
@@ -39,7 +40,7 @@ static OSStatus FillBuffer(PlayerState* state, AudioQueueRef queue, AudioQueueBu
 }
 
 static void Playback_callback(void* userData, AudioQueueRef queue, AudioQueueBufferRef buffer){
-    PlayerState* state = userData;
+    Player* state = userData;
     
     if((*state).error != noErr || (*state).stopping == true){
         return;
@@ -67,10 +68,15 @@ int AudioPlay(const AudioData* audio){
     format.mBytesPerPacket = format.mBytesPerFrame;
     
     // Initialise state
-    PlayerState state = {0};
-    state.audio = audio;
+    Player* state = calloc(1, sizeof(Player));
+    if(state == NULL){
+        free(state);
+        return 1;
+    }
     
-    OSStatus status = AudioQueueNewOutput(&format, Playback_callback, &state, CFRunLoopGetCurrent(), kCFRunLoopDefaultMode, 0, &state.queue);
+    (*state).audio = audio;
+    
+    OSStatus status = AudioQueueNewOutput(&format, Playback_callback, state, CFRunLoopGetCurrent(), kCFRunLoopDefaultMode, 0, &((*state).queue));
     
     if(status != noErr){
         return 1;
@@ -80,13 +86,13 @@ int AudioPlay(const AudioData* audio){
     for(int i = 0; i < BUFFER_COUNT; i++){
         AudioQueueBufferRef buffer;
         
-        status = AudioQueueAllocateBuffer(state.queue, BUFFER_FRAMES * format.mBytesPerFrame, &buffer);
+        status = AudioQueueAllocateBuffer((*state).queue, BUFFER_FRAMES * format.mBytesPerFrame, &buffer);
         if(status != noErr){
             break;
         }
         
-        if(state.nextFrame < (*audio).frames){
-            status = FillBuffer(&state, state.queue, buffer);
+        if((*state).nextFrame < (*audio).frames){
+            status = FillBuffer(state, (*state).queue, buffer);
             if(status != noErr){
                 break;
             }
@@ -95,24 +101,24 @@ int AudioPlay(const AudioData* audio){
     
     // Start playing
     if(status == noErr){
-        status = AudioQueueStart(state.queue, NULL);
+        status = AudioQueueStart((*state).queue, NULL);
     }
     
     // Wait until playback is finished
     while(status == noErr){
         CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);     // Event loop
-        status = state.error;
+        status = (*state).error;
         
         if(status != noErr){
             break;
         }
         
         // Wait until all queues are cleaned
-        if(state.stopping == true){
+        if((*state).stopping == true){
             UInt32 running = 0;
             UInt32 size = sizeof(running);
             
-            status = AudioQueueGetProperty(state.queue, kAudioQueueProperty_IsRunning, &running, &size);
+            status = AudioQueueGetProperty((*state).queue, kAudioQueueProperty_IsRunning, &running, &size);
             
             if(status != noErr || running == 0){
                 break;
@@ -121,7 +127,9 @@ int AudioPlay(const AudioData* audio){
     }
     
     // Free().
-    OSStatus dispose = AudioQueueDispose(state.queue, true);
+    OSStatus dispose = AudioQueueDispose((*state).queue, true);
+    free(state);
+    
     if(status != noErr || dispose != noErr){
         return 1;
     }
