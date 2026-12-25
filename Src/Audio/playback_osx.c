@@ -14,6 +14,7 @@
 
 typedef struct{
     const AudioData* audio;     // Audio pointer
+    AudioQuqueRef queue;        // Reference to Core Audio playing queue
     size_t nextFrame;           // Size of next frame
     bool stopping;
     OSStatus error;
@@ -69,9 +70,7 @@ int AudioPlay(const AudioData* audio){
     PlayerState state = {0};
     state.audio = audio;
     
-    AudioQueueRef queue = NULL;                     // Queue
-    
-    OSStatus status = AudioQueueNewOutput(&format, Playback_callback, &state, CFRunLoopGetCurrent(), kCFRunLoopDefaultMode, 0, &queue);
+    OSStatus status = AudioQueueNewOutput(&format, Playback_callback, &state, CFRunLoopGetCurrent(), kCFRunLoopDefaultMode, 0, &state.queue);
     
     if(status != noErr){
         return 1;
@@ -81,22 +80,22 @@ int AudioPlay(const AudioData* audio){
     for(int i = 0; i < BUFFER_COUNT; i++){
         AudioQueueBufferRef buffer;
         
-        status = AudioQueueAllocateBuffer(queue, BUFFER_FRAMES * format.mBytesPerFrame, &buffer);
+        status = AudioQueueAllocateBuffer(state.queue, BUFFER_FRAMES * format.mBytesPerFrame, &buffer);
         if(status != noErr){
             break;
         }
         
         if(state.nextFrame < (*audio).frames){
-            status = FillBuffer(&state, queue, buffer);
+            status = FillBuffer(&state, state.queue, buffer);
             if(status != noErr){
                 break;
             }
         }
     }
     
-    // Start
+    // Start playing
     if(status == noErr){
-        status = AudioQueueStart(queue, NULL);
+        status = AudioQueueStart(state.queue, NULL);
     }
     
     // Wait until playback is finished
@@ -113,7 +112,7 @@ int AudioPlay(const AudioData* audio){
             UInt32 running = 0;
             UInt32 size = sizeof(running);
             
-            status = AudioQueueGetProperty(queue, kAudioQueueProperty_IsRunning, &running, &size);
+            status = AudioQueueGetProperty(state.queue, kAudioQueueProperty_IsRunning, &running, &size);
             
             if(status != noErr || running == 0){
                 break;
@@ -122,7 +121,7 @@ int AudioPlay(const AudioData* audio){
     }
     
     // Free().
-    OSStatus dispose = AudioQueueDispose(queue, true);
+    OSStatus dispose = AudioQueueDispose(state.queue, true);
     if(status != noErr || dispose != noErr){
         return 1;
     }
