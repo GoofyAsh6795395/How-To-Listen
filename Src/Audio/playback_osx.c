@@ -1,4 +1,4 @@
-// Description: Audio Playback functions
+// Description: Manage the player and queue involved in playback,
 // Created: 24 Dec, 2026
 // Reference: https://developer.apple.com/documentation/audiotoolbox/audioqueueoutputcallback?language=objc
 
@@ -6,6 +6,7 @@
 #include <string.h>
 #include <stdbool.h>
 #include <stdlib.h>
+#include <math.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <AudioToolbox/AudioToolbox.h>
 #include "audio.h"
@@ -16,28 +17,33 @@
 struct Player{
     const AudioData* audio;     // Audio pointer
     AudioQueueRef queue;        // Reference to Core Audio playing queue
+    
+    size_t startFrame;
     size_t nextFrame;           // Index of next frame
+    
     PlayerState status;
     OSStatus error;
 };
 
-static OSStatus FillBuffer(Player* state, AudioQueueRef queue, AudioQueueBufferRef buffer){
+
+static OSStatus FillBuffer(Player* player, AudioQueueRef queue, AudioQueueBufferRef buffer){
     // Copy the audio from memory to buffer
-    const AudioData* audio = (*state).audio;
+    const AudioData* audio = (*player).audio;
     
-    size_t frames = ((*audio).frames - (*state).nextFrame > BUFFER_FRAMES) ? BUFFER_FRAMES : (*audio).frames - (*state).nextFrame;
+    size_t frames = ((*audio).frames - (*player).nextFrame > BUFFER_FRAMES) ? BUFFER_FRAMES : (*audio).frames - (*player).nextFrame;
     
     size_t bytes = frames * (*audio).channels * sizeof(float);
-    memcpy((*buffer).mAudioData, (*audio).samples + (*state).nextFrame * (*audio).channels, bytes);
+    memcpy((*buffer).mAudioData, (*audio).samples + (*player).nextFrame * (*audio).channels, bytes);
     (*buffer).mAudioDataByteSize = (UInt32)bytes;
     
     OSStatus status = AudioQueueEnqueueBuffer(queue, buffer, 0, NULL);
     if(status == noErr){
-        (*state).nextFrame += frames;
+        (*player).nextFrame += frames;
     }
     
     return status;
 }
+
 
 static void Playback_callback(void* userData, AudioQueueRef queue, AudioQueueBufferRef buffer){
     Player* state = userData;
@@ -62,21 +68,27 @@ static void Playback_callback(void* userData, AudioQueueRef queue, AudioQueueBuf
     
 }
 
-int PlayerClose(Player* state){
-    (*state).status = PLAYER_FINISHED;       // Stop callback first, then free.
+
+static int DestroyQueue(Player* player){
+    // Won't free player, just destory queue
+    (*player).status = PLAYER_FINISHED;
+    OSStatus status = AudioQueueDispose((*player).queue, true);
     
-    OSStatus status = AudioQueueDispose((*state).queue, true);
-    free(state);
+    (*player).queue = NULL;      // Remove the previous reference
     
     if(status != noErr){
+        (*player).error = status;
+        (*player).status = PLAYER_ERROR;
         return 1;
     }
     return 0;
 }
 
 
-Player* PlayerStart(const AudioData* audio){
-    AudioStreamBasicDescription format = {0};       // ASBD
+static int InitQueue(Player* player){
+    const AudioData* audio = (*player).audio;
+    
+    AudioStreamBasicDescription format = {0};       // ASBD, as the input of QueueNewOutput func
     
     format.mSampleRate = audio->sampleRate;
     format.mFormatID = kAudioFormatLinearPCM;
@@ -88,31 +100,29 @@ Player* PlayerStart(const AudioData* audio){
     format.mBytesPerFrame = sizeof(float) * (*audio).channels;
     format.mBytesPerPacket = format.mBytesPerFrame;
     
-    // Initialise
-    Player* state = calloc(1, sizeof(Player));
-    if(state == NULL){
-        return NULL;
-    }
-    
-    (*state).audio = audio;
-    
-    OSStatus status = AudioQueueNewOutput(&format, Playback_callback, state, CFRunLoopGetCurrent(), kCFRunLoopDefaultMode, 0, &((*state).queue));
+    OSStatus status = AudioQueueNewOutput(&format, Playback_callback, player, CFRunLoopGetCurrent(), kCFRunLoopDefaultMode, 0, &((*player).queue));
     
     if(status != noErr){
-        return NULL;
+        (*player).queue = NULL;
+        (*player).error = status;
+        (*player).status = PLAYER_ERROR;
+        return 1;
     }
+    
+    // Start from the specified position rather than a fixed origin
+    (*player).nextFrame = (*player).startFrame;
     
     // Allocate and prefill buffers
     for(int i = 0; i < BUFFER_COUNT; i++){
         AudioQueueBufferRef buffer;
         
-        status = AudioQueueAllocateBuffer((*state).queue, BUFFER_FRAMES * format.mBytesPerFrame, &buffer);
+        status = AudioQueueAllocateBuffer((*player).queue, BUFFER_FRAMES * format.mBytesPerFrame, &buffer);
         if(status != noErr){
             break;
         }
         
-        if((*state).nextFrame < (*audio).frames){
-            status = FillBuffer(state, (*state).queue, buffer);
+        if((*player).nextFrame < (*audio).frames){
+            status = FillBuffer(player, (*player).queue, buffer);
             if(status != noErr){
                 break;
             }
@@ -121,36 +131,112 @@ Player* PlayerStart(const AudioData* audio){
     
     // Start playing
     if(status == noErr){
-        (*state).status = PLAYER_PLAYING;
-        status = AudioQueueStart((*state).queue, NULL);
+        (*player).status = PLAYER_PLAYING;
+        status = AudioQueueStart((*player).queue, NULL);
     }
     
     if(status != noErr){
-        PlayerClose(state);
+        if(DestroyQueue(player) != 0){
+            return 1;
+        }
+        
+        (*player).error = status;
+        (*player).status = PLAYER_ERROR;
+        return 1;
+    }
+    
+    return 0;
+}
+
+
+Player* PlayerInit(const AudioData* audio){
+    // Allocate memory with audio info
+    Player* state = calloc(1, sizeof(Player));
+    if(state == NULL){
         return NULL;
     }
     
+    (*state).audio = audio;
+    (*state).startFrame = 0;
+    
+    // Start a queue
+    int result = InitQueue(state);
+    
+    if(result != 0){
+        free(state);
+        return NULL;
+    }
     return state;
 }
 
-PlayerState PlayerGetState(Player* state){
-    if(state == NULL){
+
+int PlayerSeek(Player* player, double targetTime){
+    if(player == NULL || !isfinite(targetTime) || targetTime < 0){
+        return 1;
+    }
+    
+    const AudioData* audio = (*player).audio;
+    
+    double duration = (*audio).frames / (*audio).sampleRate;
+    
+    if(targetTime > duration){
+        return 1;
+    }
+    
+    // Get status first, and preserve the status after creating a new queue
+    PlayerState status = (*player).status;
+    
+    size_t targetFrame;         // Convert index in second into indices in frame
+    targetFrame = (targetTime == duration) ?  (*audio).frames : (size_t)(targetTime * (*audio).sampleRate);
+    
+    // Destroy the old queue
+    if(DestroyQueue(player) != 0){
+        return 1;
+    }
+    
+    (*player).startFrame = targetFrame;
+    (*player).nextFrame = targetFrame;
+    
+    // Jump to the end of music?
+    if(targetFrame >= (*audio).frames){
+        (*player).status = PLAYER_FINISHED;
+        return 0;
+    }
+    
+    if(status == PLAYER_PAUSED){
+        (*player).status = PLAYER_PAUSED;
+        return 0;
+    }
+    
+    return InitQueue(player);
+}
+
+
+int PlayerClose(Player* player){
+    int result = DestroyQueue(player);
+    free(player);
+    return result;
+}
+
+
+PlayerState PlayerGetState(Player* player){
+    if(player == NULL){
         return PLAYER_ERROR;
     }
     
-    if((*state).status != PLAYER_DRAINING){
-        return (*state).status;
+    if((*player).status != PLAYER_DRAINING){
+        return (*player).status;
     }
     
     // Check in deatil for "PLAYER_DRAINING"
     UInt32 running = 0;
     UInt32 size = sizeof(running);
     
-    OSStatus status = AudioQueueGetProperty((*state).queue, kAudioQueueProperty_IsRunning, &running, &size);
+    OSStatus status = AudioQueueGetProperty((*player).queue, kAudioQueueProperty_IsRunning, &running, &size);
     
     if(status != noErr){
-        (*state).error = status;
-        (*state).status = PLAYER_ERROR;
+        (*player).error = status;
+        (*player).status = PLAYER_ERROR;
         return PLAYER_ERROR;
     }
     
@@ -161,34 +247,81 @@ PlayerState PlayerGetState(Player* state){
     return PLAYER_FINISHED;
 }
 
-int PlayerPause(Player* state){
-    if(PlayerGetState(state) == PLAYER_PLAYING){
-        OSStatus status = AudioQueuePause((*state).queue);
+
+int PlayerPause(Player* player){
+    if(PlayerGetState(player) == PLAYER_PLAYING){
+        OSStatus status = AudioQueuePause((*player).queue);
         if(status != noErr){
-            (*state).error = status;
-            (*state).status = PLAYER_ERROR;
+            (*player).error = status;
+            (*player).status = PLAYER_ERROR;
             return 1;
         }
         
-        (*state).status = PLAYER_PAUSED;
+        (*player).status = PLAYER_PAUSED;
         return 0;
     }else{
         return 1;
     }
 }
 
-int PlayerResume(Player* state){
-    if(PlayerGetState(state) == PLAYER_PAUSED){
-        OSStatus status = AudioQueueStart((*state).queue, NULL);
-        if(status != noErr){
-            (*state).error = status;
-            (*state).status = PLAYER_ERROR;
-            return 1;
-        }
-        
-        (*state).status = PLAYER_PLAYING;
-        return 0;
-    }else{
+
+int PlayerResume(Player* player){
+    if(PlayerGetState(player) == PLAYER_PAUSED){
         return 1;
     }
+    
+    if((*player).queue == NULL){
+        // It means the old queue is destroyed by seeking when paused.
+        // Just play from start.
+        return InitQueue(player);
+    }
+    
+    OSStatus status = AudioQueueStart((*player).queue, NULL);
+    if(status != noErr){
+        (*player).error = status;
+        (*player).status = PLAYER_ERROR;
+        return 1;
+    }
+    
+    (*player).status = PLAYER_PLAYING;
+    return 0;
+}
+
+
+int PlayerGetPosition(Player* player, double* time){
+    // *time is an output parameter.
+    if((*player).status == PLAYER_ERROR){
+        return 1;
+    }
+    
+    const AudioData* audio = (*player).audio;
+    
+    // Position is total length when finished
+    if((*player).status == PLAYER_FINISHED){
+        *time = (*audio).frames / (*audio).sampleRate;
+        return 0;
+    }
+    
+    if((*player).status == PLAYER_PAUSED && (*player).queue == NULL){
+        // It means the old queue is destroyed by seeking when paused.
+        // Just return the current time.
+        
+        *time = (*player).startFrame / (*audio).sampleRate;
+        return 0;
+    }
+    
+    AudioTimeStamp timestamp = {0};
+    
+    OSStatus status = AudioQueueGetCurrentTime((*player).queue, NULL, &timestamp, NULL);
+    if(status != noErr || (timestamp.mFlags & kAudioTimeStampSampleTimeValid) == 0){
+        return 1;
+    }
+    
+    double queueFrame = timestamp.mSampleTime >= 0.0 ? timestamp.mSampleTime : 0.0;
+    double currentFrame = ((*player).startFrame + queueFrame);
+    currentFrame = currentFrame <= (*audio).frames ? currentFrame : (*audio).frames;
+    
+    *time = currentFrame / (*audio).sampleRate;
+    
+    return 0;
 }

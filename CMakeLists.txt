@@ -7,8 +7,9 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 
 add_executable(HowToListen
     Src/main.c
-    Src/Audio/audio_osx.c
+    Src/Audio/io_osx.c
     Src/Audio/playback_osx.c
+    Src/Audio/audio.h
 )
 
 find_library(COREFOUNDATION CoreFoundation REQUIRED)
