@@ -40,4 +40,6 @@ int PlayerSeek(Player* player, double targetTime);
 PlayerState PlayerGetState(Player* state);
 int PlayerGetPosition(Player* state, double* seconds);
 
+int PlayerSetGain(Player* player, float gain_dB);
+
 #endif
