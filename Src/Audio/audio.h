@@ -22,6 +22,7 @@ typedef struct Player Player;       // Forward Declaration
 typedef enum{
     PLAYER_PLAYING,
     PLAYER_DRAINING,
+    PLAYER_PAUSED,
     PLAYER_FINISHED,
     PLAYER_ERROR
 } PlayerState;
@@ -31,6 +32,8 @@ void AudioFree(AudioData* data);
 
 Player* PlayerStart(const AudioData* audio);
 PlayerState PlayerGetState(Player* state);
+int PlayerPause(Player* state);
+int PlayerResume(Player* state);
 int PlayerClose(Player* state);
 
 #endif
