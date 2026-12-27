@@ -16,7 +16,10 @@
 struct Player{
     const AudioData* audio;     // Audio pointer
     AudioQueueRef queue;        // Reference to Core Audio playing queue
+    
+    size_t startFrame;
     size_t nextFrame;           // Index of next frame
+    
     PlayerState status;
     OSStatus error;
 };
@@ -192,3 +195,33 @@ int PlayerResume(Player* state){
         return 1;
     }
 }
+
+int PlayerGetPosition(Player* state, double* seconds){
+    if((*state).status == PLAYER_ERROR){
+        return 1;
+    }
+    
+    const AudioData* audio = (*state).audio;
+    
+    // Position is total length when finished
+    if((*state).status == PLAYER_FINISHED){
+        *seconds = (*audio).frames / (*audio).sampleRate;
+        return 0;
+    }
+    
+    AudioTimeStamp timestamp = {0};
+    
+    OSStatus status = AudioQueueGetCurrentTime((*state).queue, NULL, &timestamp, NULL);
+    if(status != noErr || (timestamp.mFlags & kAudioTimeStampSampleTimeValid) == 0){
+        return 1;
+    }
+    
+    double queueFrame = timestamp.mSampleTime >= 0.0 ? timestamp.mSampleTime : 0.0;
+    double currentFrame = ((*state).startFrame + queueFrame);
+    currentFrame = currentFrame <= (*audio).frames ? currentFrame : (*audio).frames;
+    
+    *seconds = currentFrame / (*audio).sampleRate;
+    
+    return 0;
+}
+
