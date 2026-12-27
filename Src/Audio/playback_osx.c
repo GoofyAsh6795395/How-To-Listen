@@ -33,6 +33,7 @@ static OSStatus FillBuffer(Player* player, AudioQueueRef queue, AudioQueueBuffer
     size_t frames = ((*audio).frames - (*player).nextFrame > BUFFER_FRAMES) ? BUFFER_FRAMES : (*audio).frames - (*player).nextFrame;
     
     size_t bytes = frames * (*audio).channels * sizeof(float);
+    
     memcpy((*buffer).mAudioData, (*audio).samples + (*player).nextFrame * (*audio).channels, bytes);
     (*buffer).mAudioDataByteSize = (UInt32)bytes;
     
@@ -71,6 +72,12 @@ static void Playback_callback(void* userData, AudioQueueRef queue, AudioQueueBuf
 
 static int DestroyQueue(Player* player){
     // Won't free player, just destory queue
+    
+    if((*player).queue == NULL){
+        // When the queue is destoryed more than once.
+        return 0;
+    }
+    
     (*player).status = PLAYER_FINISHED;
     OSStatus status = AudioQueueDispose((*player).queue, true);
     
@@ -266,7 +273,7 @@ int PlayerPause(Player* player){
 
 
 int PlayerResume(Player* player){
-    if(PlayerGetState(player) == PLAYER_PAUSED){
+    if(PlayerGetState(player) != PLAYER_PAUSED){
         return 1;
     }
     
