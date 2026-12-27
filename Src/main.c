@@ -33,6 +33,8 @@ int main(int argc, const char* argv[]){
     double position = 0.0;
     double duration = audio.frames / audio.sampleRate;
     
+    int stage = 0;
+    
     while(1){
         CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
         
@@ -41,19 +43,31 @@ int main(int argc, const char* argv[]){
             break;
         }
         
-        double elapsed = CFAbsoluteTimeGetCurrent() - startTime;
+        double elapsed =
+            CFAbsoluteTimeGetCurrent() - startTime;
 
-        if(elapsed >= 5.0 && seeked == false){
+        if(stage == 0 && elapsed >= 3.0){
 
-            if(PlayerSeek(player, 60.0) != 0){
-
-                printf("\nSeek failed.\n");
-
+            if(PlayerSetGain(player, -10.0f) != 0){
                 state = PLAYER_ERROR;
                 break;
             }
 
-            seeked = true;
+            printf("\nGain: -12 dB\n");
+
+            stage = 1;
+        }
+
+        else if(stage == 1 && elapsed >= 6.0){
+
+            if(PlayerSetGain(player, 0.0f) != 0){
+                state = PLAYER_ERROR;
+                break;
+            }
+
+            printf("\nGain: 0 dB\n");
+
+            stage = 2;
         }
         
         if(PlayerGetPosition(player, &position) == 0){
