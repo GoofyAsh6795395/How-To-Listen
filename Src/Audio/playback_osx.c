@@ -17,7 +17,7 @@ struct Player{
     const AudioData* audio;     // Audio pointer
     AudioQueueRef queue;        // Reference to Core Audio playing queue
     size_t nextFrame;           // Index of next frame
-    bool stopping;
+    PlayerState status;
     OSStatus error;
 };
 
@@ -42,20 +42,28 @@ static OSStatus FillBuffer(Player* state, AudioQueueRef queue, AudioQueueBufferR
 static void Playback_callback(void* userData, AudioQueueRef queue, AudioQueueBufferRef buffer){
     Player* state = userData;
     
-    if((*state).error != noErr || (*state).stopping == true){
+    if((*state).status == PLAYER_DRAINING || (*state).status == PLAYER_FINISHED || (*state).status == PLAYER_ERROR){
         return;
     }
     if((*state).nextFrame >= (*(*state).audio).frames){
-        (*state).stopping = true;
+        (*state).status = PLAYER_DRAINING;
+        
         (*state).error = AudioQueueStop(queue, false);  // Stop
+        if((*state).error != noErr){
+            (*state).status = PLAYER_ERROR;
+        }
         return;
     }
     
     (*state).error = FillBuffer(state, queue, buffer);
+    if((*state).error != noErr){
+        (*state).status = PLAYER_ERROR;
+    }
+    
 }
 
 int PlayerClose(Player* state){
-    (*state).stopping = true;       // Stop callback first, then free.
+    (*state).status = PLAYER_FINISHED;       // Stop callback first, then free.
     
     OSStatus status = AudioQueueDispose((*state).queue, true);
     free(state);
@@ -113,6 +121,7 @@ Player* PlayerStart(const AudioData* audio){
     
     // Start playing
     if(status == noErr){
+        (*state).status = PLAYER_PLAYING;
         status = AudioQueueStart((*state).queue, NULL);
     }
     
@@ -125,14 +134,15 @@ Player* PlayerStart(const AudioData* audio){
 }
 
 PlayerState PlayerGetState(Player* state){
-    if(state == NULL || (*state).error != noErr){
+    if(state == NULL){
         return PLAYER_ERROR;
     }
     
-    if((*state).stopping == false){
-        return PLAYER_PLAYING;
+    if((*state).status != PLAYER_DRAINING){
+        return (*state).status;
     }
     
+    // Check in deatil for "PLAYER_DRAINING"
     UInt32 running = 0;
     UInt32 size = sizeof(running);
     
@@ -140,6 +150,7 @@ PlayerState PlayerGetState(Player* state){
     
     if(status != noErr){
         (*state).error = status;
+        (*state).status = PLAYER_ERROR;
         return PLAYER_ERROR;
     }
     
@@ -148,4 +159,36 @@ PlayerState PlayerGetState(Player* state){
     }
     
     return PLAYER_FINISHED;
+}
+
+int PlayerPause(Player* state){
+    if(PlayerGetState(state) == PLAYER_PLAYING){
+        OSStatus status = AudioQueuePause((*state).queue);
+        if(status != noErr){
+            (*state).error = status;
+            (*state).status = PLAYER_ERROR;
+            return 1;
+        }
+        
+        (*state).status = PLAYER_PAUSED;
+        return 0;
+    }else{
+        return 1;
+    }
+}
+
+int PlayerResume(Player* state){
+    if(PlayerGetState(state) == PLAYER_PAUSED){
+        OSStatus status = AudioQueueStart((*state).queue, NULL);
+        if(status != noErr){
+            (*state).error = status;
+            (*state).status = PLAYER_ERROR;
+            return 1;
+        }
+        
+        (*state).status = PLAYER_PLAYING;
+        return 0;
+    }else{
+        return 1;
+    }
 }
