@@ -30,10 +30,14 @@ typedef enum{
 int AudioLoad(const char* path, AudioData* audio);
 void AudioFree(AudioData* data);
 
-Player* PlayerStart(const AudioData* audio);
-PlayerState PlayerGetState(Player* state);
+Player* PlayerInit(const AudioData* audio);
+int PlayerClose(Player* state);
+
 int PlayerPause(Player* state);
 int PlayerResume(Player* state);
-int PlayerClose(Player* state);
+int PlayerSeek(Player* player, double targetTime);
+
+PlayerState PlayerGetState(Player* state);
+int PlayerGetPosition(Player* state, double* seconds);
 
 #endif
