@@ -10,6 +10,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <AudioToolbox/AudioToolbox.h>
 #include "audio.h"
+#include "../DSP/dsp.h"
 
 #define BUFFER_FRAMES 4096      // Buffer size
 #define BUFFER_COUNT 3          // Reusable buffers
@@ -23,6 +24,8 @@ struct Player{
     
     PlayerState status;
     OSStatus error;
+    
+    float gain;
 };
 
 
@@ -32,11 +35,17 @@ static OSStatus FillBuffer(Player* player, AudioQueueRef queue, AudioQueueBuffer
     
     size_t frames = ((*audio).frames - (*player).nextFrame > BUFFER_FRAMES) ? BUFFER_FRAMES : (*audio).frames - (*player).nextFrame;
     
-    size_t bytes = frames * (*audio).channels * sizeof(float);
+    // Parameters for DSP initialisation
+    size_t count = frames * (*audio).channels;
+    size_t bytes = count * sizeof(float);
     
-    memcpy((*buffer).mAudioData, (*audio).samples + (*player).nextFrame * (*audio).channels, bytes);
+    const float* input = (*audio).samples + (*player).nextFrame * (*audio).channels;
+    float* output = (*buffer).mAudioData;           // Output buffer provided by CoreAudio
+    
+    DSPGain(input, output, count, (*player).gain);
+    
+    // Enqueue buffer
     (*buffer).mAudioDataByteSize = (UInt32)bytes;
-    
     OSStatus status = AudioQueueEnqueueBuffer(queue, buffer, 0, NULL);
     if(status == noErr){
         (*player).nextFrame += frames;
@@ -165,6 +174,7 @@ Player* PlayerInit(const AudioData* audio){
     
     (*state).audio = audio;
     (*state).startFrame = 0;
+    (*state).gain = 1.0f;           // Default gain: 1
     
     // Start a queue
     int result = InitQueue(state);
@@ -251,6 +261,7 @@ PlayerState PlayerGetState(Player* player){
         return PLAYER_DRAINING;
     }
     
+    (*player).status = PLAYER_FINISHED;
     return PLAYER_FINISHED;
 }
 
@@ -329,6 +340,17 @@ int PlayerGetPosition(Player* player, double* time){
     currentFrame = currentFrame <= (*audio).frames ? currentFrame : (*audio).frames;
     
     *time = currentFrame / (*audio).sampleRate;
+    
+    return 0;
+}
+
+int PlayerSetGain(Player* player, float gain_dB){
+    if(player == NULL || !isfinite(gain_dB)){
+        return 1;
+    }
+    
+    float gain = powf(10.0f, gain_dB / 20.0f);
+    (*player).gain = gain;
     
     return 0;
 }
