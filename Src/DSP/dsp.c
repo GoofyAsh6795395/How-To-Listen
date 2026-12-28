@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include "dsp.h"
 
-#define RAMP_TIME 10.0       // In millisecond
+#define RAMP_TIME 5.0       // In millisecond
 
 int DSPInit(DSPContext* dsp, double sampleRate, size_t channels){
     if(!isfinite(sampleRate) || sampleRate <= 0.0 || channels == 0){
