@@ -8,7 +8,25 @@
 #include "dsp.h"
 
 void DSPGain(const float* input, float* output, size_t frames, size_t channels, Smooth* gain){
-    size_t count = frames * channels;
     
-    vDSP_vsmul(input, 1, &(*gain).now, output, 1, (vDSP_Length)count);
+    // Retrieve the transition info
+    SmoothSegment segment = SmoothProcess(gain, frames);
+    
+    if(segment.frames > 0){
+        // Audio requires smooth action
+        vDSP_Stride stride = (vDSP_Stride)channels;
+        for(size_t ch = 0; ch < channels; ch++){
+            float start = segment.start;
+            vDSP_vrampmul(input + ch, stride, &start, &segment.step, output + ch, stride, (vDSP_Length)segment.frames);
+        }
+    }
+    
+    if(segment.frames < frames){
+        // Some audio doesn't need smooth
+        size_t offset = segment.frames * channels;              // Finished
+        size_t count = (frames - segment.frames) * channels;    // Left
+        
+        // Exert fixed gain to the left audio
+        vDSP_vsmul(input + offset, 1, &(*gain).now, output + offset, 1, (vDSP_Length)count);
+    }
 }
