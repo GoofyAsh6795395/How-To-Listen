@@ -2,12 +2,16 @@
 #define DSP_H
 
 #include <stddef.h>
+#include <stdatomic.h>
 #include "smooth.h"
 
 typedef struct{
     double sampleRate;
     size_t channels;
-    Smooth gain;
+    
+    _Atomic(float) requestedGain;       // Cross-thread gain param.
+    
+    Smooth gain;                        // Only visable to processing unit
 } DSPContext;
 
 int DSPInit(DSPContext* dsp, double sampleRate, size_t channels);

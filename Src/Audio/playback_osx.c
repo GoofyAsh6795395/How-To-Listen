@@ -6,13 +6,14 @@
 #include <string.h>
 #include <stdbool.h>
 #include <stdlib.h>
+#include <stdatomic.h>
 #include <math.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <AudioToolbox/AudioToolbox.h>
 #include "audio.h"
 #include "../DSP/dsp.h"
 
-#define BUFFER_FRAMES 4096      // Buffer size
+#define BUFFER_FRAMES 512       // Buffer size
 #define BUFFER_COUNT 3          // Reusable buffers
 
 struct Player{
@@ -22,8 +23,13 @@ struct Player{
     size_t startFrame;
     size_t nextFrame;           // Index of next frame
     
+    // Player status managed by main thread
     PlayerState status;
     OSStatus error;
+    
+    // Use a flag to indicate
+    atomic_bool feedDone;
+    OSStatus feedResult;
     
     DSPContext dsp;
 };
@@ -56,26 +62,23 @@ static OSStatus FillBuffer(Player* player, AudioQueueRef queue, AudioQueueBuffer
 
 
 static void Playback_callback(void* userData, AudioQueueRef queue, AudioQueueBufferRef buffer){
-    Player* state = userData;
+    Player* player = userData;
     
-    if((*state).status == PLAYER_DRAINING || (*state).status == PLAYER_FINISHED || (*state).status == PLAYER_ERROR){
+    if(atomic_load_explicit(&(*player).feedDone, memory_order_relaxed) == true){
         return;
     }
-    if((*state).nextFrame >= (*(*state).audio).frames){
-        (*state).status = PLAYER_DRAINING;
-        
-        (*state).error = AudioQueueStop(queue, false);  // Stop
-        if((*state).error != noErr){
-            (*state).status = PLAYER_ERROR;
+    
+    OSStatus result = noErr;
+    
+    if((*player).nextFrame < (*(*player).audio).frames){
+        result = FillBuffer(player, queue, buffer);
+        if(result == noErr){
+            return;
         }
-        return;
     }
     
-    (*state).error = FillBuffer(state, queue, buffer);
-    if((*state).error != noErr){
-        (*state).status = PLAYER_ERROR;
-    }
-    
+    (*player).feedResult = result;
+    atomic_store_explicit(&(*player).feedDone, true, memory_order_release);
 }
 
 
@@ -86,10 +89,11 @@ static int DestroyQueue(Player* player){
         // When the queue is destoryed more than once.
         return 0;
     }
-    
     (*player).status = PLAYER_FINISHED;
-    OSStatus status = AudioQueueDispose((*player).queue, true);
     
+    // Stop processing new data
+    atomic_store(&(*player).feedDone, true);
+    OSStatus status = AudioQueueDispose((*player).queue, true);
     (*player).queue = NULL;      // Remove the previous reference
     
     if(status != noErr){
@@ -102,6 +106,9 @@ static int DestroyQueue(Player* player){
 
 
 static int InitQueue(Player* player){
+    (*player).feedResult = noErr;
+    atomic_store(&(*player).feedDone, false);
+    
     const AudioData* audio = (*player).audio;
     
     AudioStreamBasicDescription format = {0};       // ASBD, as the input of QueueNewOutput func
@@ -116,7 +123,7 @@ static int InitQueue(Player* player){
     format.mBytesPerFrame = sizeof(float) * (*audio).channels;
     format.mBytesPerPacket = format.mBytesPerFrame;
     
-    OSStatus status = AudioQueueNewOutput(&format, Playback_callback, player, CFRunLoopGetCurrent(), kCFRunLoopDefaultMode, 0, &((*player).queue));
+    OSStatus status = AudioQueueNewOutput(&format, Playback_callback, player, NULL, NULL, 0, &((*player).queue));
     
     if(status != noErr){
         (*player).queue = NULL;
@@ -174,6 +181,7 @@ Player* PlayerInit(const AudioData* audio){
     
     (*state).audio = audio;
     (*state).startFrame = 0;
+    atomic_init(&(*state).feedDone, true);
     
     // Initialise DSPs
     int result = DSPInit(&(*state).dsp, (*audio).sampleRate, (*audio).channels);
@@ -245,6 +253,25 @@ int PlayerClose(Player* player){
 PlayerState PlayerGetState(Player* player){
     if(player == NULL){
         return PLAYER_ERROR;
+    }
+    
+    // Queue exists and check whether all callback are submitted.
+    if((*player).queue != NULL && ((*player).status == PLAYER_PLAYING || (*player).status == PLAYER_PAUSED) && atomic_load_explicit(&(*player).feedDone, memory_order_acquire) == true){
+        
+        if((*player).feedResult != noErr){
+            (*player).error = (*player).feedResult;
+            (*player).status = PLAYER_ERROR;
+        }else if((*player).status == PLAYER_PLAYING){
+            // Drain
+            OSStatus result = AudioQueueStop((*player).queue, false);
+            (*player).error = result;
+            
+            if(result != noErr){
+                (*player).status = PLAYER_ERROR;
+            }else{
+                (*player).status = PLAYER_DRAINING;
+            }
+        }
     }
     
     if((*player).status != PLAYER_DRAINING){
