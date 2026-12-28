@@ -25,7 +25,7 @@ struct Player{
     PlayerState status;
     OSStatus error;
     
-    float gain;
+    DSPContext dsp;
 };
 
 
@@ -42,7 +42,7 @@ static OSStatus FillBuffer(Player* player, AudioQueueRef queue, AudioQueueBuffer
     const float* input = (*audio).samples + (*player).nextFrame * (*audio).channels;
     float* output = (*buffer).mAudioData;           // Output buffer provided by CoreAudio
     
-    DSPGain(input, output, count, (*player).gain);
+    DSPProcess(&(*player).dsp, input, output, frames);
     
     // Enqueue buffer
     (*buffer).mAudioDataByteSize = (UInt32)bytes;
@@ -174,10 +174,16 @@ Player* PlayerInit(const AudioData* audio){
     
     (*state).audio = audio;
     (*state).startFrame = 0;
-    (*state).gain = 1.0f;           // Default gain: 1
+    
+    // Initialise DSPs
+    int result = DSPInit(&(*state).dsp, (*audio).sampleRate, (*audio).channels);
+    if(result != 0){
+        free(state);
+        return NULL;
+    }
     
     // Start a queue
-    int result = InitQueue(state);
+    result = InitQueue(state);
     
     if(result != 0){
         free(state);
@@ -348,9 +354,5 @@ int PlayerSetGain(Player* player, float gain_dB){
     if(player == NULL || !isfinite(gain_dB)){
         return 1;
     }
-    
-    float gain = powf(10.0f, gain_dB / 20.0f);
-    (*player).gain = gain;
-    
-    return 0;
+    return DSPSetGain(&(*player).dsp, gain_dB);
 }

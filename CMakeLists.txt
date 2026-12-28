@@ -13,6 +13,7 @@ add_executable(HowToListen
     Src/DSP/dsp.h
     Src/DSP/dsp_osx.c
     Src/DSP/smooth.h
+    Src/DSP/dsp.c
 )
 
 get_target_property(SOURCES HowToListen SOURCES)
