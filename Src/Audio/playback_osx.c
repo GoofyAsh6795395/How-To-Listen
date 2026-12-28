@@ -12,7 +12,7 @@
 #include "audio.h"
 #include "../DSP/dsp.h"
 
-#define BUFFER_FRAMES 4096      // Buffer size
+#define BUFFER_FRAMES 512       // Buffer size
 #define BUFFER_COUNT 3          // Reusable buffers
 
 struct Player{
