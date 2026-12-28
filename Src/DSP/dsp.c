@@ -30,7 +30,6 @@ int DSPSetGain(DSPContext* dsp, float gain_dB){
 }
 
 
-int DSPProcess(DSPContext* dsp, const float* input, float* output, size_t frames){
+void DSPProcess(DSPContext* dsp, const float* input, float* output, size_t frames){
     DSPGain(input, output, frames, (*dsp).channels, &(*dsp).gain);
-    return 0;
 }
