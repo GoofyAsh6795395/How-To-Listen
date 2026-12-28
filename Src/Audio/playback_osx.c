@@ -123,7 +123,7 @@ static int InitQueue(Player* player){
     format.mBytesPerFrame = sizeof(float) * (*audio).channels;
     format.mBytesPerPacket = format.mBytesPerFrame;
     
-    OSStatus status = AudioQueueNewOutput(&format, Playback_callback, player, CFRunLoopGetCurrent(), kCFRunLoopDefaultMode, 0, &((*player).queue));
+    OSStatus status = AudioQueueNewOutput(&format, Playback_callback, player, NULL, NULL, 0, &((*player).queue));
     
     if(status != noErr){
         (*player).queue = NULL;
