@@ -35,8 +35,8 @@ static inline void SmoothSetTarget(Smooth* s, float target, size_t frames){
     (*s).remaining = frames;
 }
 
-static inline void SmoothSegment SmoothStart(Smooth* s, size_t frames){
-    SmoothSegment segment = {.start = (*s).now, .step = 0.0f, .franes = 0};   // Default
+static inline SmoothSegment SmoothProcess(Smooth* s, size_t frames){
+    SmoothSegment segment = {.start = (*s).now, .step = 0.0f, .frames = 0};   // Default
     
     if((*s).remaining == 0 || frames == 0){
         return segment;
