@@ -41,6 +41,7 @@ PlayerState PlayerGetState(Player* state);
 int PlayerGetPosition(Player* state, double* seconds);
 
 int PlayerSetGain(Player* player, float gain_dB);
+int PlayerSetBitDepth(Player* player, unsigned bits);
 
 int PlayerGetLeveldBFS(const Player* player, float* peak, float* rms);
 

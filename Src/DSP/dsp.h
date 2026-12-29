@@ -16,6 +16,7 @@ typedef struct{
     size_t channels;
     
     _Atomic(float) requestedGain;       // Cross-thread gain param.
+    _Atomic(float) requestedQuantScale; // Requested quantalisation stepsize
     
     Smooth gain;                        // Only visable to processing unit
     
@@ -35,5 +36,7 @@ void DSPGain(const float* input, float* output, size_t frames, size_t channels, 
 DSPLevel DSPMeasure(const float* samples, size_t sampleCount);
 
 int DSPGetLeveldBFS(const DSPContext* dsp, float* peak, float* rms);
+
+int DSPSetBitDepth(DSPContext* dsp, unsigned bits);
 
 #endif

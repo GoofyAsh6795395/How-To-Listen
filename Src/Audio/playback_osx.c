@@ -377,11 +377,21 @@ int PlayerGetPosition(Player* player, double* time){
     return 0;
 }
 
+
+// DSP modules
+
 int PlayerSetGain(Player* player, float gain_dB){
     if(player == NULL || !isfinite(gain_dB)){
         return 1;
     }
     return DSPSetGain(&(*player).dsp, gain_dB);
+}
+
+int PlayerSetBitDepth(Player* player, unsigned bits){
+    if(player == NULL){
+        return 1;
+    }
+    return DSPSetBitDepth(&(*player).dsp, bits);
 }
 
 int PlayerGetLeveldBFS(const Player* player, float* peak, float* rms){
