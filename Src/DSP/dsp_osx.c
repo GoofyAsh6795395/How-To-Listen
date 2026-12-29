@@ -30,3 +30,16 @@ void DSPGain(const float* input, float* output, size_t frames, size_t channels, 
         vDSP_vsmul(input + offset, 1, &(*gain).now, output + offset, 1, (vDSP_Length)count);
     }
 }
+
+DSPLevel DSPMeasure(const float* samples, size_t sampleCount){
+    DSPLevel level = {0};
+    
+    if(sampleCount == 0){
+        return level;
+    }
+    
+    vDSP_Length count = (vDSP_Length)sampleCount;   // Convert
+    vDSP_maxmgv(samples, 1, &level.peak, count);
+    vDSP_rmsqv(samples, 1, &level.rms, count);
+    return level;
+}

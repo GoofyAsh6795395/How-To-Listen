@@ -16,6 +16,12 @@ int DSPInit(DSPContext* dsp, double sampleRate, size_t channels){
     (*dsp).channels = channels;
     atomic_init(&(*dsp).requestedGain, 1.0f);
     
+    DSPLevel silence = {0};
+    atomic_init(&(*dsp).latestLevel, silence);
+    
+    // Check whether lock-free operation is supported by target platform
+    (*dsp).meterEnabled = atomic_is_lock_free(&(*dsp).latestLevel);
+    
     SmoothSetTarget(&(*dsp).gain, 1.0f, 0);
     return 0;
 }
@@ -47,4 +53,32 @@ void DSPProcess(DSPContext* dsp, const float* input, float* output, size_t frame
     }
     
     DSPGain(input, output, frames, (*dsp).channels, &(*dsp).gain);
+    
+    if((*dsp).meterEnabled == true){
+        size_t count = frames * (*dsp).channels;
+        DSPLevel level = DSPMeasure(output, count);     // Measure
+        
+        // Release to main thread
+        atomic_store_explicit(&(*dsp).latestLevel, level, memory_order_relaxed);
+        
+    }
+}
+
+static float todBFS(float amplitude){
+    if(amplitude == 0.0f){
+        return -INFINITY;
+    }
+    return 20.0f * log10f(amplitude);
+}
+
+int DSPGetLeveldBFS(const DSPContext* dsp, float* peak, float* rms){
+    if((*dsp).meterEnabled == false){
+        return 1;
+    }
+    
+    DSPLevel level = atomic_load_explicit(&(*dsp).latestLevel, memory_order_relaxed);
+    *peak = todBFS(level.peak);
+    *rms = todBFS(level.rms);
+    
+    return 0;
 }
