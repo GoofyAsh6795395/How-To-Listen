@@ -383,3 +383,11 @@ int PlayerSetGain(Player* player, float gain_dB){
     }
     return DSPSetGain(&(*player).dsp, gain_dB);
 }
+
+int PlayerGetLeveldBFS(const Player* player, float* peak, float* rms){
+    if(player == NULL){
+        return 1;
+    }
+    
+    return DSPGetLeveldBFS(&(*player).dsp, peak, rms);
+}

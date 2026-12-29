@@ -42,4 +42,6 @@ int PlayerGetPosition(Player* state, double* seconds);
 
 int PlayerSetGain(Player* player, float gain_dB);
 
+int PlayerGetLeveldBFS(const Player* player, float* peak, float* rms);
+
 #endif

@@ -5,6 +5,7 @@
 #include <time.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include "Audio/audio.h"
+#include "DSP/dsp.h"
 
 int main(int argc, const char* argv[]){
     AudioData audio = {0};
@@ -25,9 +26,12 @@ int main(int argc, const char* argv[]){
     printf("Player started.\n");
     
     PlayerState state;
-    
+
     double position = 0.0;
     double duration = audio.frames / audio.sampleRate;
+
+    float peakDBFS;
+    float rmsDBFS;
     
     int stage = 0;
     
@@ -68,7 +72,21 @@ int main(int argc, const char* argv[]){
             stage = 2;
         }
 
-        printf("\rTime: %7.2f / %7.2f s", position, duration);
+        int levelResult = PlayerGetLeveldBFS(
+            player,
+            &peakDBFS,
+            &rmsDBFS
+        );
+
+        printf("\rTime: %7.2f / %7.2f s",
+               position, duration);
+
+        if(levelResult == 0){
+
+            printf("    Peak: %7.2f dBFS    RMS: %7.2f dBFS",
+                   peakDBFS, rmsDBFS);
+        }
+
         fflush(stdout);
     }
     
