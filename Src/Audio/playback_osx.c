@@ -381,7 +381,7 @@ int PlayerGetPosition(Player* player, double* time){
 // DSP modules
 
 int PlayerSetGain(Player* player, float gain_dB){
-    if(player == NULL || !isfinite(gain_dB)){
+    if(player == NULL){
         return 1;
     }
     return DSPSetGain(&(*player).dsp, gain_dB);

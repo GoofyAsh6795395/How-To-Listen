@@ -8,7 +8,7 @@
 #define RAMP_TIME 5.0       // In millisecond
 
 int DSPInit(DSPContext* dsp, double sampleRate, size_t channels){
-    if(!isfinite(sampleRate) || sampleRate <= 0.0 || channels == 0){
+    if(dsp == NULL || !isfinite(sampleRate) || sampleRate <= 0.0 || channels == 0){
         return 1;
     }
     
@@ -29,12 +29,12 @@ int DSPInit(DSPContext* dsp, double sampleRate, size_t channels){
 
 
 int DSPSetGain(DSPContext* dsp, float gain_dB){
-    if(dsp == NULL || isnan(gain_dB)){
+    if(dsp == NULL || isnan(gain_dB) || gain_dB > 0.0f){
         return 1;
     }
     
     // Convert dB to lin.
-    float gain = powf(10.0f, gain_dB / 20.0f);
+    float gain = (gain_dB == -INFINITY) ? 0.0f : powf(10.0f, gain_dB / 20.0f);
     if(!isfinite(gain)){
         return 1;
     }
@@ -46,7 +46,7 @@ int DSPSetGain(DSPContext* dsp, float gain_dB){
 
 int DSPSetBitDepth(DSPContext* dsp, unsigned bits){
     // 0 means turning off this process
-    if(bits != 0 && (bits < 2 || bits > 24)){
+    if(dsp == NULL || (bits != 0 && (bits < 2 || bits > 24))){
         // Allowed range for quantScale
         return 1;
     }
@@ -113,7 +113,7 @@ static float todBFS(float amplitude){
 }
 
 int DSPGetLeveldBFS(const DSPContext* dsp, float* peak, float* rms){
-    if((*dsp).meterEnabled == false){
+    if(dsp == NULL || (*dsp).meterEnabled == false){
         return 1;
     }
     

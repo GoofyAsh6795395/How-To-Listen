@@ -3,9 +3,7 @@
 
 #include <stdio.h>
 #include <time.h>
-#include <CoreFoundation/CoreFoundation.h>
 #include "Audio/audio.h"
-#include "DSP/dsp.h"
 
 int main(int argc, const char* argv[]){
     AudioData audio = {0};
@@ -32,8 +30,6 @@ int main(int argc, const char* argv[]){
 
     float peakDBFS;
     float rmsDBFS;
-    
-    int stage = 0;
     
     unsigned lastBits = 0;
     
