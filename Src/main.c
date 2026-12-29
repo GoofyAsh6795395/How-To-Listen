@@ -3,9 +3,7 @@
 
 #include <stdio.h>
 #include <time.h>
-#include <CoreFoundation/CoreFoundation.h>
 #include "Audio/audio.h"
-#include "DSP/dsp.h"
 
 int main(int argc, const char* argv[]){
     AudioData audio = {0};
@@ -33,7 +31,7 @@ int main(int argc, const char* argv[]){
     float peakDBFS;
     float rmsDBFS;
     
-    int stage = 0;
+    unsigned lastBits = 0;
     
     const struct timespec tick = {.tv_sec = 0, .tv_nsec = 10000000L};
     
@@ -50,28 +48,28 @@ int main(int argc, const char* argv[]){
             continue;
         }
 
-        if(stage == 0 && position >= 3.0){
+        unsigned bits = 0;
 
-            if(PlayerSetGain(player, -10.0f) != 0){
+        if(position >= 6.0 && position < 12.0){
+            bits = 24;
+        }else if(position >= 12.0 && position < 18.0){
+            bits = 16;
+        }else if(position >= 18.0 && position < 24.0){
+            bits = 8;
+        }else if(position >= 24.0 && position < 32.0){
+            bits = 4;
+        }
+
+        if(bits != lastBits){
+
+            if(PlayerSetBitDepth(player, bits) != 0){
                 state = PLAYER_ERROR;
                 break;
             }
 
-            printf("\nGain: -10 dB\n");
-            stage = 1;
+            lastBits = bits;
         }
-
-        else if(stage == 1 && position >= 6.0){
-
-            if(PlayerSetGain(player, 0.0f) != 0){
-                state = PLAYER_ERROR;
-                break;
-            }
-
-            printf("\nGain: 0 dB\n");
-            stage = 2;
-        }
-
+        
         int levelResult = PlayerGetLeveldBFS(
             player,
             &peakDBFS,
