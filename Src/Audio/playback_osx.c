@@ -394,6 +394,13 @@ int PlayerSetBitDepth(Player* player, unsigned bits){
     return DSPSetBitDepth(&(*player).dsp, bits);
 }
 
+int PlayerSetDither(Player* player, bool enabled){
+    if(player == NULL){
+        return 1;
+    }
+    return DSPSetDither(&(*player).dsp,enabled);
+}
+
 int PlayerGetLeveldBFS(const Player* player, float* peak, float* rms){
     if(player == NULL){
         return 1;

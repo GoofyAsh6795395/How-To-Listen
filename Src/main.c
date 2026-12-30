@@ -32,6 +32,7 @@ int main(int argc, const char* argv[]){
     float rmsDBFS;
     
     unsigned lastBits = 0;
+    bool lastDither = false;
     
     const struct timespec tick = {.tv_sec = 0, .tv_nsec = 10000000L};
     
@@ -48,20 +49,26 @@ int main(int argc, const char* argv[]){
             continue;
         }
 
-        unsigned bits = 0;
+        const unsigned pattern[] = {0, 24, 8, 4};
 
-        if(position >= 6.0 && position < 12.0){
-            bits = 24;
-        }else if(position >= 12.0 && position < 18.0){
-            bits = 16;
-        }else if(position >= 18.0 && position < 24.0){
-            bits = 8;
-        }else if(position >= 24.0 && position < 32.0){
-            bits = 4;
+        unsigned stage = position < 48.0 ?
+                         (unsigned)(position / 6.0) : 8;
+
+        unsigned bits = pattern[stage % 4];
+        bool dither = stage >= 1 && stage <= 3;
+
+        // Update dithering
+        if(dither != lastDither){
+            if(PlayerSetDither(player, dither) != 0){
+                state = PLAYER_ERROR;
+                break;
+            }
+
+            lastDither = dither;
         }
 
+        // Update bit depth
         if(bits != lastBits){
-
             if(PlayerSetBitDepth(player, bits) != 0){
                 state = PLAYER_ERROR;
                 break;

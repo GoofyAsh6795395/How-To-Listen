@@ -16,9 +16,11 @@ int DSPInit(DSPContext* dsp, double sampleRate, size_t channels){
     (*dsp).channels = channels;
     atomic_init(&(*dsp).requestedGain, 1.0f);
     atomic_init(&(*dsp).requestedQuantScale, 0.0f);
+    atomic_init(&(*dsp).requestedDither, false);
     
     DSPLevel silence = {0};
-    atomic_init(&(*dsp).latestLevel, silence);
+    atomic_init(&(*dsp).latestLevel, silence);      // Becuase it contains two members
+    (*dsp).ditherState = 0;
     
     // Check whether lock-free operation is supported by target platform
     (*dsp).meterEnabled = atomic_is_lock_free(&(*dsp).latestLevel);
@@ -61,24 +63,55 @@ int DSPSetBitDepth(DSPContext* dsp, unsigned bits){
 }
 
 
-static void DSPQuantize(float* samples, size_t count, float scale){
-    if(scale == 0.0f){
-        // Bypass
-        return;
+int DSPSetDither(DSPContext* dsp, bool enabled){
+    if(dsp == NULL){
+        return 1;
     }
+    atomic_store_explicit(&(*dsp).requestedDither, enabled, memory_order_relaxed);
+    return 0;
+}
+
+
+static double DitherTPDF(uint64_t* state){
+    // Generate random number based on Splitmix64 method
+    // Refer to: https://prng.di.unimi.it/splitmix.c
     
-    const  float step = 1.0f / scale;
+    *state += UINT64_C(0x9e3779b97f4a7c15);
+    uint64_t z = *state;
+    
+    z = (z ^ (z >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
+    z = (z ^ (z >> 27)) * UINT64_C(0x94d049bb133111eb);
+    z ^= z >> 31;
+    
+    double a = (uint32_t)(z >> 32);
+    double b = (uint32_t)z;
+    
+    return (a-b) / 4294967296.0;        // Normalise
+}
+
+
+static void DSPQuantize(DSPContext* dsp, const float* input, float* output, size_t count, float scale){
+    bool ditherEnabled = atomic_load_explicit(&(*dsp).requestedDither, memory_order_relaxed);
+    
+    const float step = 1.0f / scale;
     const float min = -scale;
     const float max = scale - 1.0f;
     
     for(size_t i = 0; i < count; i++){
-        float code = roundf(samples[i] * scale);    // Quantisation coding
+        double quant = (double)input[i] * scale;
+        
+        if(ditherEnabled == true){
+            quant += DitherTPDF(&(*dsp).ditherState);
+        }
+        
+        float code = roundf(quant);             // Quantisation coding
         code = code < min ? min : code;
         code = code > max ? max : code;
-        samples[i] = code * step;                   // Convert to range [-1, 1]
+        output[i] = (float)(code * step);       // Convert to range [-1, 1]
     }
     
 }
+
 
 void DSPProcess(DSPContext* dsp, const float* input, float* output, size_t frames){
     // Read the requested param at the beginning
@@ -93,14 +126,20 @@ void DSPProcess(DSPContext* dsp, const float* input, float* output, size_t frame
     
     size_t count = frames * (*dsp).channels;
     
-    DSPGain(input, output, frames, (*dsp).channels, &(*dsp).gain);
-    DSPQuantize(output, count, scale);
+    const float* source = input;    // Unified var that correspondingly points to in/output
+    
+    if(scale != 0.0f){
+        DSPQuantize(dsp, input, output, count, scale);
+        source = output;
+    }
+    
+    DSPGain(source, output, frames, (*dsp).channels, &(*dsp).gain);
+    
     if((*dsp).meterEnabled == true){
         DSPLevel level = DSPMeasure(output, count);     // Measure
         
         // Publish to main thread
         atomic_store_explicit(&(*dsp).latestLevel, level, memory_order_relaxed);
-        
     }
 }
 
@@ -111,6 +150,7 @@ static float todBFS(float amplitude){
     }
     return 20.0f * log10f(amplitude);
 }
+
 
 int DSPGetLeveldBFS(const DSPContext* dsp, float* peak, float* rms){
     if(dsp == NULL || (*dsp).meterEnabled == false){
