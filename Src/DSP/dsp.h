@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include <stdatomic.h>
+#include <stdint.h>
 #include "smooth.h"
 
 typedef struct{
@@ -15,15 +16,17 @@ typedef struct{
     double sampleRate;
     size_t channels;
     
-    _Atomic(float) requestedGain;       // Cross-thread gain param.
-    _Atomic(float) requestedQuantScale; // Requested quantalisation stepsize
+    // Cross thread parameters
+    _Atomic(float) requestedGain;
+    _Atomic(float) requestedQuantScale;
+    atomic_bool requestedDither;
     
-    Smooth gain;                        // Only visable to processing unit
-    
-    _Atomic(DSPLevel) latestLevel;      // From audio thread to main thread
+    // Only visable to audio thread
+    Smooth gain;
+    _Atomic(DSPLevel) latestLevel;
+    uint64_t ditherState;
     
     bool meterEnabled;
-    
 } DSPContext;
 
 int DSPInit(DSPContext* dsp, double sampleRate, size_t channels);
@@ -38,5 +41,7 @@ DSPLevel DSPMeasure(const float* samples, size_t sampleCount);
 int DSPGetLeveldBFS(const DSPContext* dsp, float* peak, float* rms);
 
 int DSPSetBitDepth(DSPContext* dsp, unsigned bits);
+
+int DSPSetDither(DSPContext* dsp, bool enabled);
 
 #endif
