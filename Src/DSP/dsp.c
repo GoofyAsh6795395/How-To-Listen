@@ -6,6 +6,31 @@
 #include "dsp.h"
 
 #define RAMP_TIME 5.0       // In millisecond
+#define pi 3.141592653589793
+
+static EQFilter* CreatePeakEQ(double fs, size_t channels, double f0, double Q, double gain_dB){
+    // Refer to: https://www.w3.org/TR/audio-eq-cookbook/
+    
+    if(!(f0 > 0.0 && f0 < fs * 0.5 && Q > 0.0)){
+        // Centre frequency should be within Nyquist freq.
+        return NULL;
+    }
+    
+    const double omega = 2 * pi * f0 / fs;
+    const double A = pow(10.0, gain_dB / 40.0);
+    const double alpha = sin(omega) / (2.0 * Q);
+    const double a0 = 1.0 + alpha / A;
+    
+    const double coefficients[5] = {
+        (1.0 + alpha * A) / a0,
+        -2.0 * cos(omega) / a0,
+        (1.0 - alpha * A) / a0,
+        -2.0 * cos(omega) / a0,
+        (1.0 - alpha / A) / a0
+    };
+    return EQCreate(channels, coefficients);
+}
+
 
 int DSPInit(DSPContext* dsp, double sampleRate, size_t channels){
     if(dsp == NULL || !isfinite(sampleRate) || sampleRate <= 0.0 || channels == 0){
@@ -17,6 +42,10 @@ int DSPInit(DSPContext* dsp, double sampleRate, size_t channels){
     atomic_init(&(*dsp).requestedGain, 1.0f);
     atomic_init(&(*dsp).requestedQuantScale, 0.0f);
     atomic_init(&(*dsp).requestedDither, false);
+    atomic_init(&(*dsp).requestedEQ, false);
+    
+    SmoothSetTarget(&(*dsp).eqMix, 0.0f, 0);
+    (*dsp).eq = CreatePeakEQ(sampleRate, channels, 250.0, 1.0, -6.0);
     
     DSPLevel silence = {0};
     atomic_init(&(*dsp).latestLevel, silence);      // Becuase it contains two members
@@ -28,6 +57,7 @@ int DSPInit(DSPContext* dsp, double sampleRate, size_t channels){
     SmoothSetTarget(&(*dsp).gain, 1.0f, 0);
     return 0;
 }
+
 
 
 int DSPSetGain(DSPContext* dsp, float gain_dB){
@@ -62,7 +92,6 @@ int DSPSetBitDepth(DSPContext* dsp, unsigned bits){
     return 0;
 }
 
-
 int DSPSetDither(DSPContext* dsp, bool enabled){
     if(dsp == NULL){
         return 1;
@@ -70,7 +99,6 @@ int DSPSetDither(DSPContext* dsp, bool enabled){
     atomic_store_explicit(&(*dsp).requestedDither, enabled, memory_order_relaxed);
     return 0;
 }
-
 
 static double DitherTPDF(uint64_t* state){
     // Generate random number based on Splitmix64 method
@@ -88,7 +116,6 @@ static double DitherTPDF(uint64_t* state){
     
     return (a-b) / 4294967296.0;        // Normalise
 }
-
 
 static void DSPQuantize(DSPContext* dsp, const float* input, float* output, size_t count, float scale){
     bool ditherEnabled = atomic_load_explicit(&(*dsp).requestedDither, memory_order_relaxed);
@@ -112,37 +139,14 @@ static void DSPQuantize(DSPContext* dsp, const float* input, float* output, size
     
 }
 
-
-void DSPProcess(DSPContext* dsp, const float* input, float* output, size_t frames){
-    // Read the requested param at the beginning
-    float requested = atomic_load_explicit(&(*dsp).requestedGain, memory_order_relaxed);
-    float scale = atomic_load_explicit(&(*dsp).requestedQuantScale, memory_order_relaxed);
-    
-    if(requested != (*dsp).gain.target){
-        // New gain is specified.
-        size_t rampFrames = (size_t)((*dsp).sampleRate * RAMP_TIME / 1000.0 + 0.5);
-        SmoothSetTarget(&(*dsp).gain, requested, rampFrames);
+int EQEnable(DSPContext* dsp, bool enabled){
+    if(dsp == NULL){
+        return 1;
     }
     
-    size_t count = frames * (*dsp).channels;
-    
-    const float* source = input;    // Unified var that correspondingly points to in/output
-    
-    if(scale != 0.0f){
-        DSPQuantize(dsp, input, output, count, scale);
-        source = output;
-    }
-    
-    DSPGain(source, output, frames, (*dsp).channels, &(*dsp).gain);
-    
-    if((*dsp).meterEnabled == true){
-        DSPLevel level = DSPMeasure(output, count);     // Measure
-        
-        // Publish to main thread
-        atomic_store_explicit(&(*dsp).latestLevel, level, memory_order_relaxed);
-    }
+    atomic_store_explicit(&(*dsp).requestedEQ, enabled, memory_order_relaxed);
+    return 0;
 }
-
 
 static float todBFS(float amplitude){
     if(amplitude == 0.0f){
@@ -162,4 +166,67 @@ int DSPGetLeveldBFS(const DSPContext* dsp, float* peak, float* rms){
     *rms = todBFS(level.rms);
     
     return 0;
+}
+
+
+static const float* Crossfade(const float* dry, float* wet, size_t frames, size_t channels, Smooth* mix){
+    // Dry: raw; Wet: processed
+    SmoothSegment segment = SmoothProcess(mix, frames);
+    
+    if(segment.frames == 0){    // Finish switching
+        return (*mix).now == 0.0f ? dry : wet;
+    }
+    
+    for(size_t count = 0; count < frames; count++){
+        // Calculate the mixing ratio as the smooth target
+        float ratio = count < segment.frames ? segment.start + (float)count * segment.step : (*mix).now;
+        
+        for(size_t ch = 0; ch < channels; ch++){
+            size_t index = count * channels + ch;
+            wet[index] = (1.0f - ratio) * dry[index] + ratio * wet[index];
+        }
+    }
+    return wet;
+}
+
+void DSPProcess(DSPContext* dsp, const float* input, float* output, size_t frames){
+    size_t count = frames * (*dsp).channels;
+    
+    // Read the requested param at the beginning
+    float gain = atomic_load_explicit(&(*dsp).requestedGain, memory_order_relaxed);
+    float scale = atomic_load_explicit(&(*dsp).requestedQuantScale, memory_order_relaxed);
+    bool eqEnabled = atomic_load_explicit(&(*dsp).requestedEQ, memory_order_relaxed);
+    
+    size_t rampFrames = (size_t)((*dsp).sampleRate * RAMP_TIME / 1000.0 + 0.5);
+    
+    SmoothSetTarget(&(*dsp).gain, gain, rampFrames);
+    SmoothSetTarget(&(*dsp).eqMix, eqEnabled ? 1.0f : 0.0f, rampFrames);
+    
+    // 1. EQ
+    EQApply((*dsp).eq, input, output, frames);
+    
+    // 2. Crossfade: // Use an unified var that correspondingly points to in/output
+    const float* source = Crossfade(input, output, frames, (*dsp).channels, &(*dsp).eqMix);
+
+    // 3. Quantise and dither
+    if(scale != 0.0f){
+        DSPQuantize(dsp, input, output, count, scale);
+        source = output;
+    }
+    
+    // 4. Gain adjust
+    DSPGain(source, output, frames, (*dsp).channels, &(*dsp).gain);
+    
+    // 5. Measure output level
+    if((*dsp).meterEnabled == true){
+        DSPLevel level = DSPMeasure(output, count);     // Measure
+        
+        // Publish to main thread
+        atomic_store_explicit(&(*dsp).latestLevel, level, memory_order_relaxed);
+    }
+}
+
+void DSPFree(DSPContext* dsp){
+    EQDestroy((*dsp).eq);
+    (*dsp).eq = NULL;
 }
