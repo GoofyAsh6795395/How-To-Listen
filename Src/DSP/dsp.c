@@ -210,7 +210,7 @@ void DSPProcess(DSPContext* dsp, const float* input, float* output, size_t frame
 
     // 3. Quantise and dither
     if(scale != 0.0f){
-        DSPQuantize(dsp, input, output, count, scale);
+        DSPQuantize(dsp, source, output, count, scale);
         source = output;
     }
     

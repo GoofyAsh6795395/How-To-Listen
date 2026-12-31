@@ -54,7 +54,7 @@ EQFilter* EQCreate(size_t channels, const double coefficients[5]){
 
 void EQApply(EQFilter* eq, const float* input, float* output, size_t frames){
     // Interleaving audio channels
-    vDSP_Stride stride = (vDSP_Length)(*eq).channels;
+    vDSP_Stride stride = (vDSP_Stride)(*eq).channels;
     
     for(size_t ch = 0; ch < (*eq).channels; ch++){
         vDSP_biquad((*eq).setup, (*eq).delay[ch], input+ch, stride, output+ch, stride, (vDSP_Length)frames);
