@@ -109,6 +109,8 @@ static int InitQueue(Player* player){
     (*player).feedResult = noErr;
     atomic_store(&(*player).feedDone, false);
     
+    EQReset((*player).dsp.eq);
+    
     const AudioData* audio = (*player).audio;
     
     AudioStreamBasicDescription format = {0};       // ASBD, as the input of QueueNewOutput func
@@ -174,30 +176,31 @@ static int InitQueue(Player* player){
 
 Player* PlayerInit(const AudioData* audio){
     // Allocate memory with audio info
-    Player* state = calloc(1, sizeof(Player));
-    if(state == NULL){
+    Player* player = calloc(1, sizeof(Player));
+    if(player == NULL){
         return NULL;
     }
     
-    (*state).audio = audio;
-    (*state).startFrame = 0;
-    atomic_init(&(*state).feedDone, true);
+    (*player).audio = audio;
+    (*player).startFrame = 0;
+    atomic_init(&(*player).feedDone, true);
     
     // Initialise DSPs
-    int result = DSPInit(&(*state).dsp, (*audio).sampleRate, (*audio).channels);
+    int result = DSPInit(&(*player).dsp, (*audio).sampleRate, (*audio).channels);
     if(result != 0){
-        free(state);
+        free(player);
         return NULL;
     }
     
     // Start a queue
-    result = InitQueue(state);
+    result = InitQueue(player);
     
     if(result != 0){
-        free(state);
+        DSPFree(&(*player).dsp);
+        free(player);
         return NULL;
     }
-    return state;
+    return player;
 }
 
 
@@ -244,9 +247,17 @@ int PlayerSeek(Player* player, double targetTime){
 
 
 int PlayerClose(Player* player){
-    int result = DestroyQueue(player);
+    if(player == NULL){
+        return 1;
+    }
+    
+    if(DestroyQueue(player) != 0){
+        return 1;
+    }
+    
+    DSPFree(&(*player).dsp);
     free(player);
-    return result;
+    return 0;
 }
 
 
@@ -401,6 +412,13 @@ int PlayerSetDither(Player* player, bool enabled){
     return DSPSetDither(&(*player).dsp,enabled);
 }
 
+int PlayerEQEnable(Player* player, bool enabled){
+    if(player == NULL){
+        return 1;
+    }
+    return EQEnable(&(*player).dsp, enabled);
+}
+
 int PlayerGetLeveldBFS(const Player* player, float* peak, float* rms){
     if(player == NULL){
         return 1;
@@ -408,3 +426,4 @@ int PlayerGetLeveldBFS(const Player* player, float* peak, float* rms){
     
     return DSPGetLeveldBFS(&(*player).dsp, peak, rms);
 }
+

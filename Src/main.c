@@ -34,6 +34,8 @@ int main(int argc, const char* argv[]){
     unsigned lastBits = 0;
     bool lastDither = false;
     
+    bool lastEQ = false;
+    
     const struct timespec tick = {.tv_sec = 0, .tv_nsec = 10000000L};
     
     while(1){
@@ -49,6 +51,23 @@ int main(int argc, const char* argv[]){
             continue;
         }
 
+        bool eqOn = (position >= 3.0 && position < 6.0)
+                 || (position >= 9.0 && position < 12.0);
+
+        if(eqOn != lastEQ){
+
+            if(PlayerEQEnable(player, eqOn) != 0){
+
+                state = PLAYER_ERROR;
+                break;
+            }
+
+            lastEQ = eqOn;
+
+            printf("\nEQ: %s\n", eqOn ? "ON" : "OFF");
+        }
+        
+        
         const unsigned pattern[] = {0, 24, 8, 4};
 
         unsigned stage = position < 48.0 ?
@@ -56,26 +75,6 @@ int main(int argc, const char* argv[]){
 
         unsigned bits = pattern[stage % 4];
         bool dither = stage >= 1 && stage <= 3;
-
-        // Update dithering
-        if(dither != lastDither){
-            if(PlayerSetDither(player, dither) != 0){
-                state = PLAYER_ERROR;
-                break;
-            }
-
-            lastDither = dither;
-        }
-
-        // Update bit depth
-        if(bits != lastBits){
-            if(PlayerSetBitDepth(player, bits) != 0){
-                state = PLAYER_ERROR;
-                break;
-            }
-
-            lastBits = bits;
-        }
         
         int levelResult = PlayerGetLeveldBFS(
             player,
@@ -97,9 +96,9 @@ int main(int argc, const char* argv[]){
     
     printf("\n");
     printf("Player finished.\n");
-    
-    result = PlayerClose(player);     // Close the player
-    AudioFree(&audio);              // Destroy the audio data.
+        
+    result = PlayerClose(player);       // Close the player
+    AudioFree(&audio);                  // Destroy the audio data.
     
     if(result != 0 || state == PLAYER_ERROR){
         return 1;

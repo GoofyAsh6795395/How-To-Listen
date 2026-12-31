@@ -12,7 +12,11 @@ typedef struct{
     float rms;
 } DSPLevel;
 
+typedef struct EQFilter EQFilter;
+// An opaque is declared to support different implementations based on building target
+
 typedef struct{
+    // Metadata
     double sampleRate;
     size_t channels;
     
@@ -20,9 +24,12 @@ typedef struct{
     _Atomic(float) requestedGain;
     _Atomic(float) requestedQuantScale;
     atomic_bool requestedDither;
+    atomic_bool requestedEQ;
     
     // Only visable to audio thread
     Smooth gain;
+    Smooth eqMix;
+    EQFilter* eq;
     _Atomic(DSPLevel) latestLevel;
     uint64_t ditherState;
     
@@ -30,18 +37,25 @@ typedef struct{
 } DSPContext;
 
 int DSPInit(DSPContext* dsp, double sampleRate, size_t channels);
-int DSPSetGain(DSPContext* dsp, float gain_dB);
 void DSPProcess(DSPContext* dsp, const float* input, float* output, size_t frames);
+void DSPFree(DSPContext* dsp);
 
 // Linear gain, convert to dB once before execution
 void DSPGain(const float* input, float* output, size_t frames, size_t channels, Smooth* gain);
 
-DSPLevel DSPMeasure(const float* samples, size_t sampleCount);
+int DSPSetGain(DSPContext* dsp, float gain_dB);
+int DSPSetBitDepth(DSPContext* dsp, unsigned bits);
+int DSPSetDither(DSPContext* dsp, bool enabled);
 
+// Measurement
+DSPLevel DSPMeasure(const float* samples, size_t sampleCount);
 int DSPGetLeveldBFS(const DSPContext* dsp, float* peak, float* rms);
 
-int DSPSetBitDepth(DSPContext* dsp, unsigned bits);
-
-int DSPSetDither(DSPContext* dsp, bool enabled);
+// EQ
+int EQEnable(DSPContext* dsp, bool enabled);
+EQFilter* EQCreate(size_t channels, const double coefficients[5]);
+void EQApply(EQFilter* eq, const float* input, float* output, size_t frames);
+void EQReset(EQFilter* eq);
+void EQDestroy(EQFilter* eq);
 
 #endif
