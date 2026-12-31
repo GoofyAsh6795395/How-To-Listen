@@ -31,9 +31,6 @@ int main(int argc, const char* argv[]){
     float peakDBFS;
     float rmsDBFS;
     
-    unsigned lastBits = 0;
-    bool lastDither = false;
-    
     bool lastEQ = false;
     
     const struct timespec tick = {.tv_sec = 0, .tv_nsec = 10000000L};
