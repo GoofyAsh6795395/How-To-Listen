@@ -104,7 +104,7 @@ static void DSPQuantize(DSPContext* dsp, const float* input, float* output, size
             quant += DitherTPDF(&(*dsp).ditherState);
         }
         
-        float code = roundf(quant);             // Quantisation coding
+        float code = round(quant);             // Quantisation coding
         code = code < min ? min : code;
         code = code > max ? max : code;
         output[i] = (float)(code * step);       // Convert to range [-1, 1]
