@@ -19,20 +19,26 @@ typedef struct{
     // Metadata
     double sampleRate;
     size_t channels;
+    size_t rampFrames;
     
     // Cross thread parameters
     _Atomic(float) requestedGain;
     _Atomic(float) requestedQuantScale;
     atomic_bool requestedDither;
     atomic_bool requestedEQ;
+    atomic_bool eqPending;
+    
+    // EQs
+    EQFilter* eq;
+    EQFilter* eq2;
+    float* eqScratch;       // Temporary space for filter switching
     
     // Only visable to audio thread
+    Smooth eqOn;
+    Smooth eqSwap;          // Smooth variable for EQ change
     Smooth gain;
-    Smooth eqMix;
-    EQFilter* eq;
     _Atomic(DSPLevel) latestLevel;
     uint64_t ditherState;
-    
     bool meterEnabled;
 } DSPContext;
 
@@ -46,6 +52,8 @@ void DSPGain(const float* input, float* output, size_t frames, size_t channels, 
 int DSPSetGain(DSPContext* dsp, float gain_dB);
 int DSPSetBitDepth(DSPContext* dsp, unsigned bits);
 int DSPSetDither(DSPContext* dsp, bool enabled);
+int DSPSetEQ(DSPContext* dsp, double f0, double Q, double gain_dB);
+void DSPResetEQ(DSPContext* dsp);
 
 // Measurement
 DSPLevel DSPMeasure(const float* samples, size_t sampleCount);

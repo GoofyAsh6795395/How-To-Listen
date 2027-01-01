@@ -1,10 +1,9 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 #pragma clang diagnostic ignored "-Wmacro-redefined"
-
+#include <Accelerate/Accelerate.h>
 #pragma clang diagnostic pop
 
-#include <Accelerate/Accelerate.h>
 #include <stdlib.h>
 #include <string.h>
 #include "dsp.h"
