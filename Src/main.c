@@ -32,6 +32,7 @@ int main(int argc, const char* argv[]){
     float rmsDBFS;
     
     bool lastEQ = false;
+    bool lastAlt = false;
     
     const struct timespec tick = {.tv_sec = 0, .tv_nsec = 10000000L};
     
@@ -48,20 +49,46 @@ int main(int argc, const char* argv[]){
             continue;
         }
 
-        bool eqOn = (position >= 3.0 && position < 6.0)
-                 || (position >= 9.0 && position < 12.0);
+        bool eqOn = position >= 6.0;
 
         if(eqOn != lastEQ){
 
             if(PlayerEQEnable(player, eqOn) != 0){
-
                 state = PLAYER_ERROR;
                 break;
             }
 
             lastEQ = eqOn;
+        }
 
-            printf("\nEQ: %s\n", eqOn ? "ON" : "OFF");
+        bool alt = position >= 12.0 && position < 18.0;
+
+        if(alt != lastAlt){
+
+            int rc;
+
+            if(alt){
+
+                rc = PlayerSetEQ(
+                    player, 2000.0, 2.0, -12.0
+                );
+
+            }else{
+
+                rc = PlayerSetEQ(
+                    player, 250.0, 1.0, -12.0
+                );
+            }
+
+            if(rc == 1){
+                state = PLAYER_ERROR;
+                break;
+            }
+
+            if(rc == 0){
+                lastAlt = alt;
+            }
+
         }
         
         

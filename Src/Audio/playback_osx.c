@@ -109,7 +109,7 @@ static int InitQueue(Player* player){
     (*player).feedResult = noErr;
     atomic_store(&(*player).feedDone, false);
     
-    EQReset((*player).dsp.eq);
+    DSPResetEQ(&(*player).dsp);
     
     const AudioData* audio = (*player).audio;
     
@@ -410,6 +410,13 @@ int PlayerSetDither(Player* player, bool enabled){
         return 1;
     }
     return DSPSetDither(&(*player).dsp,enabled);
+}
+
+int PlayerSetEQ(Player* player, double f0, double Q, double gain_dB){
+    if(player == NULL){
+        return 1;
+    }
+    return DSPSetEQ(&(*player).dsp, f0, Q, gain_dB);
 }
 
 int PlayerEQEnable(Player* player, bool enabled){
