@@ -31,8 +31,17 @@ int main(int argc, const char* argv[]){
     float peakDBFS;
     float rmsDBFS;
     
-    bool lastEQ = false;
-    bool lastAlt = false;
+    int lastStage = -1;
+    
+    static const float settings[6][3] = {
+        {0.0f,  0.0f, -12.00f},
+        {0.25f, 0.0f, -12.00f},
+        {0.0f, -1.0f, -10.89f},
+
+        {0.0f,  0.0f, -12.00f},
+        {0.25f, 0.0f, -12.00f},
+        {0.0f, -1.0f, -11.18f}
+    };
     
     const struct timespec tick = {.tv_sec = 0, .tv_nsec = 10000000L};
     
@@ -49,56 +58,22 @@ int main(int argc, const char* argv[]){
             continue;
         }
 
-        bool eqOn = position >= 6.0;
+        int stage = position < 18.0 ?
+                    (int)(position / 3.0) : 0;
 
-        if(eqOn != lastEQ){
+        if(stage != lastStage){
 
-            if(PlayerEQEnable(player, eqOn) != 0){
+            const float* row = settings[stage];
+
+            if(PlayerSetGain(player, row[2]) != 0 ||
+               PlayerSetDistortion(player, row[0], row[1]) != 0){
+
                 state = PLAYER_ERROR;
                 break;
             }
 
-            lastEQ = eqOn;
+            lastStage = stage;
         }
-
-        bool alt = position >= 12.0 && position < 18.0;
-
-        if(alt != lastAlt){
-
-            int rc;
-
-            if(alt){
-
-                rc = PlayerSetEQ(
-                    player, 2000.0, 2.0, -12.0
-                );
-
-            }else{
-
-                rc = PlayerSetEQ(
-                    player, 250.0, 1.0, -12.0
-                );
-            }
-
-            if(rc == 1){
-                state = PLAYER_ERROR;
-                break;
-            }
-
-            if(rc == 0){
-                lastAlt = alt;
-            }
-
-        }
-        
-        
-        const unsigned pattern[] = {0, 24, 8, 4};
-
-        unsigned stage = position < 48.0 ?
-                         (unsigned)(position / 6.0) : 8;
-
-        unsigned bits = pattern[stage % 4];
-        bool dither = stage >= 1 && stage <= 3;
         
         int levelResult = PlayerGetLeveldBFS(
             player,
