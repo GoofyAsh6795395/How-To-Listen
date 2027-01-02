@@ -6,5 +6,6 @@
 *.exe
 *.a
 /build/
+/build-*/
 
 /build-Xcode/

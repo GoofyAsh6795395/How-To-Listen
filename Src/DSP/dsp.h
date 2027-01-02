@@ -16,6 +16,22 @@ typedef struct EQFilter EQFilter;
 // An opaque is declared to support different implementations based on building target
 
 typedef struct{
+    float a2;   // 2nd order nonlinear coefficient
+    float a3;   // 3rd ...
+} DistortionParams;
+
+typedef struct{
+    _Atomic(DistortionParams) requested;    // Submitted by main thread
+    
+    Smooth second;
+    Smooth third;
+    
+    // Estimation of DC component
+    double alpha;
+    double (*mean)[2];
+} DistortionState;
+
+typedef struct{
     // Metadata
     double sampleRate;
     size_t channels;
@@ -40,6 +56,7 @@ typedef struct{
     _Atomic(DSPLevel) latestLevel;
     uint64_t ditherState;
     bool meterEnabled;
+    DistortionState distortion;
 } DSPContext;
 
 int DSPInit(DSPContext* dsp, double sampleRate, size_t channels);
@@ -53,7 +70,8 @@ int DSPSetGain(DSPContext* dsp, float gain_dB);
 int DSPSetBitDepth(DSPContext* dsp, unsigned bits);
 int DSPSetDither(DSPContext* dsp, bool enabled);
 int DSPSetEQ(DSPContext* dsp, double f0, double Q, double gain_dB);
-void DSPResetEQ(DSPContext* dsp);
+void DSPReset(DSPContext* dsp);
+int DSPSetDistortion(DSPContext* dsp, float a2, float a3);
 
 // Measurement
 DSPLevel DSPMeasure(const float* samples, size_t sampleCount);

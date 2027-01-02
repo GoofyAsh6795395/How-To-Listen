@@ -109,7 +109,7 @@ static int InitQueue(Player* player){
     (*player).feedResult = noErr;
     atomic_store(&(*player).feedDone, false);
     
-    DSPResetEQ(&(*player).dsp);
+    DSPReset(&(*player).dsp);
     
     const AudioData* audio = (*player).audio;
     
@@ -424,6 +424,13 @@ int PlayerEQEnable(Player* player, bool enabled){
         return 1;
     }
     return EQEnable(&(*player).dsp, enabled);
+}
+
+int PlayerSetDistortion(Player* player, float a2, float a3){
+    if(player == NULL){
+        return 1;
+    }
+    return DSPSetDistortion(&(*player).dsp, a2, a3);
 }
 
 int PlayerGetLeveldBFS(const Player* player, float* peak, float* rms){

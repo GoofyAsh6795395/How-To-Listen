@@ -44,6 +44,7 @@ int PlayerGetPosition(Player* state, double* seconds);
 int PlayerSetGain(Player* player, float gain_dB);
 int PlayerSetBitDepth(Player* player, unsigned bits);
 int PlayerSetDither(Player* player, bool enabled);
+int PlayerSetDistortion(Player* player, float a2, float a3);
 int PlayerSetEQ(Player* player, double f0, double Q, double gain_dB);
 int PlayerEQEnable(Player* player, bool enabled);
 

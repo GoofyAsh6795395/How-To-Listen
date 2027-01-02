@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "dsp.h"
 
 #define RAMP_TIME 5.0       // In millisecond
@@ -109,7 +110,17 @@ int DSPInit(DSPContext* dsp, double sampleRate, size_t channels){
     atomic_init(&(*dsp).requestedDither, false);
     atomic_init(&(*dsp).requestedEQ, false);
     
-    // DSP operations
+    // Distortion
+    atomic_init(&(*dsp).distortion.requested, ((DistortionParams){.a2 = 0, .a3 = 0}));
+    if(atomic_is_lock_free(&(*dsp).distortion.requested) == false){
+        return 1;
+    }
+    SmoothSetTarget(&(*dsp).distortion.second, 0.0f, 0);
+    SmoothSetTarget(&(*dsp).distortion.third, 0.0f, 0);
+    // With cut-off frequency of 5 Hz
+    (*dsp).distortion.alpha = 1.0 - exp(-2.0 * pi * 5.0 / sampleRate);
+    
+    // EQ operations
     atomic_init(&(*dsp).eqPending, false);
     SmoothSetTarget(&(*dsp).eqOn, 0.0f, 0);
     SmoothSetTarget(&(*dsp).eqSwap, 0.0f, 0);
@@ -118,10 +129,17 @@ int DSPInit(DSPContext* dsp, double sampleRate, size_t channels){
     (*dsp).eq = CreateEQ(sampleRate, channels, 250.0, 1.0, -6.0);
     (*dsp).eq2 = NULL;
     
+    
+    // Allocate memory
     (*dsp).eqScratch = calloc(channels, (*dsp).rampFrames * sizeof(float));
     if((*dsp).eqScratch == NULL){
         EQDestroy((*dsp).eq);
         (*dsp).eq = NULL;
+        return 1;
+    }
+    
+    (*dsp).distortion.mean = calloc(channels, sizeof((*dsp).distortion.mean[0]));
+    if((*dsp).distortion.mean == NULL){
         return 1;
     }
     
@@ -142,10 +160,12 @@ void DSPFree(DSPContext* dsp){
     EQDestroy((*dsp).eq2);
     
     free((*dsp).eqScratch);
+    free((*dsp).distortion.mean);
     
     (*dsp).eq = NULL;
     (*dsp).eq2 = NULL;
     (*dsp).eqScratch = NULL;
+    (*dsp).distortion.mean = NULL;
 }
 
 
@@ -253,11 +273,14 @@ int DSPSetEQ(DSPContext* dsp, double f0, double Q, double gain_dB){
 }
 
 
-void DSPResetEQ(DSPContext* dsp){
+void DSPReset(DSPContext* dsp){
     if(atomic_load_explicit(&(*dsp).eqPending, memory_order_acquire) == true){
         EQSwitch(dsp);
     }
     EQReset((*dsp).eq);
+    
+    // Clear the DC offset
+    memset((*dsp).distortion.mean, 0, (*dsp).channels * sizeof((*dsp).distortion.mean[0]));
 }
 
 static float todBFS(float amplitude){
@@ -267,6 +290,16 @@ static float todBFS(float amplitude){
     return 20.0f * log10f(amplitude);
 }
 
+
+int DSPSetDistortion(DSPContext* dsp, float a2, float a3){
+    if(dsp == NULL || !isfinite(a2) || !isfinite(a3)){
+        return 1;
+    }
+    
+    DistortionParams param = {a2, a3};
+    atomic_store_explicit(&(*dsp).distortion.requested, param, memory_order_relaxed);
+    return 0;
+}
 
 int DSPGetLeveldBFS(const DSPContext* dsp, float* peak, float* rms){
     if(dsp == NULL || (*dsp).meterEnabled == false){
@@ -278,6 +311,36 @@ int DSPGetLeveldBFS(const DSPContext* dsp, float* peak, float* rms){
     *rms = todBFS(level.rms);
     
     return 0;
+}
+
+static void DistortionProcess(DSPContext* dsp, const float* input, float* output, size_t frames){
+    DistortionParams params = atomic_load_explicit(&(*dsp).distortion.requested, memory_order_relaxed);
+    
+    SmoothSetTarget(&(*dsp).distortion.second, params.a2, (*dsp).rampFrames);
+    SmoothSetTarget(&(*dsp).distortion.third, params.a3, (*dsp).rampFrames);
+    
+    SmoothSegment s2 = SmoothProcess(&(*dsp).distortion.second, frames);
+    SmoothSegment s3 = SmoothProcess(&(*dsp).distortion.third, frames);
+    
+    for(size_t fr = 0; fr < frames; fr++){
+        float a2 = fr < s2.frames ? s2.start + fr * s2.step : (*dsp).distortion.second.now;
+        float a3 = fr < s3.frames ? s3.start + fr * s3.step : (*dsp).distortion.third.now;
+        
+        for(size_t ch = 0; ch < (*dsp).channels; ch++){
+            size_t index = fr * (*dsp).channels + ch;
+            
+            double x = input[index];
+            double x2 = x * x;
+            double x3 = x2 * x;
+            
+            // Update the DC estimationn based on historical values.
+            double* dc = (*dsp).distortion.mean[ch];
+            dc[0] += (*dsp).distortion.alpha * (x2 - dc[0]);
+            dc[1] += (*dsp).distortion.alpha * (x3 - dc[1]);
+            
+            output[index] = (float)(x + a2 * (x2 - dc[0]) + a3 * (x3 - dc[1]));
+        }
+    }
 }
 
 
@@ -298,17 +361,21 @@ void DSPProcess(DSPContext* dsp, const float* input, float* output, size_t frame
     
     // 2. Crossfade: // Use an unified var that correspondingly points to in/output
     const float* source = Crossfade(input, output, frames, (*dsp).channels, &(*dsp).eqOn);
+    
+    // 3. Nonlinear distortion
+    DistortionProcess(dsp, source, output, frames);
+    source = output;
 
-    // 3. Quantise and dither
+    // 4. Quantise and dither
     if(scale != 0.0f){
         DSPQuantize(dsp, source, output, count, scale);
         source = output;
     }
     
-    // 4. Gain adjust
+    // 5. Gain adjust
     DSPGain(source, output, frames, (*dsp).channels, &(*dsp).gain);
     
-    // 5. Measure output level
+    // 6. Measure output level
     if((*dsp).meterEnabled == true){
         DSPLevel level = DSPMeasure(output, count);     // Measure
         
